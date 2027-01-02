@@ -1,0 +1,24 @@
+name: check
+on: { push: { branches: ['tmp/**'] } }
+permissions: { contents: read }
+jobs:
+  t:
+    name: ${{ matrix.k }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy: { fail-fast: false, matrix: { k: [race, nolock, lint] } }
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: 1RB/cloudemu, ref: fc867f9b854d6ba56453e4bb9a2b0ccc832bc0b9, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/setup-go@v6
+        with: { go-version: "1.25" }
+      - if: matrix.k == 'race'
+        run: go vet ./providers/azure/cache/ && go test -race -count=30 ./providers/azure/cache/
+      - if: matrix.k == 'nolock'
+        run: |
+          sed -i 's/release := m.engineOps.HoldKeys(.*/release := func() {}/' providers/azure/cache/cache.go; git diff --stat
+          go test -count=5 -run Overlapping ./providers/azure/cache/
+      - if: matrix.k == 'lint'
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/golangci/golangci-lint/v2.16.0/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.16.0
+          golangci-lint run --timeout 10m --new-from-rev=origin/development ./providers/azure/cache/... || golangci-lint run --timeout 10m --new-from-rev=HEAD~3 ./providers/azure/cache/...
